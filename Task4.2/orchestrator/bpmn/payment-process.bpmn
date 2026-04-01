@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bioc="http://bpmn.io/schema/bpmn/biocolor/1.0" xmlns:color="http://www.omg.org/spec/BPMN/non-normative/color/1.0" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.45.0">
+  <bpmn:process id="payment-process" name="Payment Process" isExecutable="true" camunda:historyTimeToLive="180">
+    <bpmn:startEvent id="start" name="Payment Initiated">
+      <bpmn:outgoing>flow_start_create</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="create_payment" name="CREATE_PAYMENT" camunda:type="external" camunda:topic="create-payment">
+      <bpmn:incoming>flow_start_create</bpmn:incoming>
+      <bpmn:outgoing>flow_create_debit</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="debit_funds" name="DEBIT_FUNDS" camunda:type="external" camunda:topic="debit-funds">
+      <bpmn:incoming>flow_create_debit</bpmn:incoming>
+      <bpmn:outgoing>flow_debit_gw</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="gw_debit" name="Debit result?">
+      <bpmn:incoming>flow_debit_gw</bpmn:incoming>
+      <bpmn:outgoing>flow_debit_ok</bpmn:outgoing>
+      <bpmn:outgoing>flow_debit_fail</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="fraud_check" name="FRAUD_CHECK (PIVOT)" camunda:type="external" camunda:topic="fraud-check">
+      <bpmn:incoming>flow_debit_ok</bpmn:incoming>
+      <bpmn:outgoing>flow_fraud_gw</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="gw_fraud" name="Fraud result?">
+      <bpmn:incoming>flow_fraud_gw</bpmn:incoming>
+      <bpmn:outgoing>flow_fraud_approved</bpmn:outgoing>
+      <bpmn:outgoing>flow_fraud_rejected</bpmn:outgoing>
+      <bpmn:outgoing>flow_fraud_manual</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:receiveTask id="wait_manual_review" name="Wait for Manual Review" messageRef="Message_ManualReview">
+      <bpmn:incoming>flow_fraud_manual</bpmn:incoming>
+      <bpmn:outgoing>flow_review_gw</bpmn:outgoing>
+    </bpmn:receiveTask>
+    <bpmn:boundaryEvent id="timer_cutoff" name="Cut-off timer" attachedToRef="wait_manual_review">
+      <bpmn:outgoing>flow_timer_transfer</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerDef_1">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">${cutOffDuration}</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:exclusiveGateway id="gw_review" name="Review result?">
+      <bpmn:incoming>flow_review_gw</bpmn:incoming>
+      <bpmn:outgoing>flow_review_approved</bpmn:outgoing>
+      <bpmn:outgoing>flow_review_rejected</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="transfer_funds" name="TRANSFER_FUNDS" camunda:type="external" camunda:topic="transfer-funds">
+      <bpmn:incoming>flow_fraud_approved</bpmn:incoming>
+      <bpmn:incoming>flow_review_approved</bpmn:incoming>
+      <bpmn:incoming>flow_timer_transfer</bpmn:incoming>
+      <bpmn:outgoing>flow_transfer_notify</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="notify_client_success" name="NOTIFY_CLIENT (success)" camunda:type="external" camunda:topic="notify-client-success">
+      <bpmn:incoming>flow_transfer_notify</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_end_ok</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_success" name="Payment Successful">
+      <bpmn:incoming>flow_notify_end_ok</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="refund_funds" name="REFUND_FUNDS" camunda:type="external" camunda:topic="refund-funds">
+      <bpmn:incoming>flow_fraud_rejected</bpmn:incoming>
+      <bpmn:incoming>flow_review_rejected</bpmn:incoming>
+      <bpmn:outgoing>flow_refund_cancel</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="cancel_payment" name="CANCEL_PAYMENT" camunda:type="external" camunda:topic="cancel-payment">
+      <bpmn:incoming>flow_refund_cancel</bpmn:incoming>
+      <bpmn:outgoing>flow_cancel_fork</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="pg_fork" name="Notify in parallel">
+      <bpmn:incoming>flow_cancel_fork</bpmn:incoming>
+      <bpmn:outgoing>flow_fork_notify_client</bpmn:outgoing>
+      <bpmn:outgoing>flow_fork_notify_sec</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:serviceTask id="notify_client_rejected" name="NOTIFY_CLIENT (rejected)" camunda:type="external" camunda:topic="notify-client-rejection">
+      <bpmn:incoming>flow_fork_notify_client</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_client_join</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="notify_security" name="NOTIFY_SECURITY" camunda:type="external" camunda:topic="notify-security">
+      <bpmn:incoming>flow_fork_notify_sec</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_sec_join</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="pg_join">
+      <bpmn:incoming>flow_notify_client_join</bpmn:incoming>
+      <bpmn:incoming>flow_notify_sec_join</bpmn:incoming>
+      <bpmn:outgoing>flow_join_end_cancelled</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:endEvent id="end_cancelled" name="Payment Cancelled (fraud)">
+      <bpmn:incoming>flow_join_end_cancelled</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="cancel_payment_err" name="CANCEL_PAYMENT (debit error)" camunda:type="external" camunda:topic="cancel-payment">
+      <bpmn:incoming>flow_debit_fail</bpmn:incoming>
+      <bpmn:outgoing>flow_cancel_err_notify</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="notify_client_error" name="NOTIFY_CLIENT (error)" camunda:type="external" camunda:topic="notify-client-error">
+      <bpmn:incoming>flow_cancel_err_notify</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_err_end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_error" name="Payment Failed (debit error)">
+      <bpmn:incoming>flow_notify_err_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="flow_start_create" sourceRef="start" targetRef="create_payment" />
+    <bpmn:sequenceFlow id="flow_create_debit" sourceRef="create_payment" targetRef="debit_funds" />
+    <bpmn:sequenceFlow id="flow_debit_gw" sourceRef="debit_funds" targetRef="gw_debit" />
+    <bpmn:sequenceFlow id="flow_debit_ok" name="success" sourceRef="gw_debit" targetRef="fraud_check">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${debitSuccess == true}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_debit_fail" name="error" sourceRef="gw_debit" targetRef="cancel_payment_err">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${debitSuccess == false}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_cancel_err_notify" sourceRef="cancel_payment_err" targetRef="notify_client_error" />
+    <bpmn:sequenceFlow id="flow_notify_err_end" sourceRef="notify_client_error" targetRef="end_error" />
+    <bpmn:sequenceFlow id="flow_fraud_gw" sourceRef="fraud_check" targetRef="gw_fraud" />
+    <bpmn:sequenceFlow id="flow_fraud_approved" name="approved" sourceRef="gw_fraud" targetRef="transfer_funds">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${fraudResult == 'approved'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_fraud_rejected" name="rejected" sourceRef="gw_fraud" targetRef="refund_funds">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${fraudResult == 'rejected'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_fraud_manual" name="manual review" sourceRef="gw_fraud" targetRef="wait_manual_review">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${fraudResult == 'manual_review'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_review_gw" sourceRef="wait_manual_review" targetRef="gw_review" />
+    <bpmn:sequenceFlow id="flow_timer_transfer" name="cut-off expired" sourceRef="timer_cutoff" targetRef="transfer_funds" />
+    <bpmn:sequenceFlow id="flow_review_approved" name="approved / cut-off" sourceRef="gw_review" targetRef="transfer_funds">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewResult == 'approved'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_review_rejected" name="rejected" sourceRef="gw_review" targetRef="refund_funds">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewResult == 'rejected'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_transfer_notify" sourceRef="transfer_funds" targetRef="notify_client_success" />
+    <bpmn:sequenceFlow id="flow_notify_end_ok" sourceRef="notify_client_success" targetRef="end_success" />
+    <bpmn:sequenceFlow id="flow_refund_cancel" sourceRef="refund_funds" targetRef="cancel_payment" />
+    <bpmn:sequenceFlow id="flow_cancel_fork" sourceRef="cancel_payment" targetRef="pg_fork" />
+    <bpmn:sequenceFlow id="flow_fork_notify_client" sourceRef="pg_fork" targetRef="notify_client_rejected" />
+    <bpmn:sequenceFlow id="flow_fork_notify_sec" sourceRef="pg_fork" targetRef="notify_security" />
+    <bpmn:sequenceFlow id="flow_notify_client_join" sourceRef="notify_client_rejected" targetRef="pg_join" />
+    <bpmn:sequenceFlow id="flow_notify_sec_join" sourceRef="notify_security" targetRef="pg_join" />
+    <bpmn:sequenceFlow id="flow_join_end_cancelled" sourceRef="pg_join" targetRef="end_cancelled" />
+  </bpmn:process>
+  <bpmn:message id="Message_ManualReview" name="ManualReviewResult" />
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="payment-process">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="242" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="create_payment_di" bpmnElement="create_payment">
+        <dc:Bounds x="260" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="debit_funds_di" bpmnElement="debit_funds">
+        <dc:Bounds x="430" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gw_debit_di" bpmnElement="gw_debit" isMarkerVisible="true">
+        <dc:Bounds x="600" y="235" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="fraud_check_di" bpmnElement="fraud_check" bioc:stroke="#6b3c00" bioc:fill="#ffe0b2" color:background-color="#ffe0b2" color:border-color="#6b3c00">
+        <dc:Bounds x="720" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gw_fraud_di" bpmnElement="gw_fraud" isMarkerVisible="true">
+        <dc:Bounds x="890" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="882" y="211" width="65" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="wait_manual_review_di" bpmnElement="wait_manual_review" bioc:stroke="#6b3c00" bioc:fill="#ffe0b2" color:background-color="#ffe0b2" color:border-color="#6b3c00">
+        <dc:Bounds x="960" y="380" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gw_review_di" bpmnElement="gw_review" isMarkerVisible="true">
+        <dc:Bounds x="1120" y="395" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1179.5" y="413" width="73" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="transfer_funds_di" bpmnElement="transfer_funds" bioc:stroke="#205022" bioc:fill="#c8e6c9" color:background-color="#c8e6c9" color:border-color="#205022">
+        <dc:Bounds x="1170" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="pg_fork_di" bpmnElement="pg_fork">
+        <dc:Bounds x="1210" y="555" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1105.5" y="573" width="79" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="notify_client_rejected_di" bpmnElement="notify_client_rejected" bioc:stroke="#0d4372" bioc:fill="#bbdefb" color:background-color="#bbdefb" color:border-color="#0d4372">
+        <dc:Bounds x="1320" y="490" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="notify_security_di" bpmnElement="notify_security" bioc:stroke="#0d4372" bioc:fill="#bbdefb" color:background-color="#bbdefb" color:border-color="#0d4372">
+        <dc:Bounds x="1320" y="640" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="pg_join_di" bpmnElement="pg_join">
+        <dc:Bounds x="1480" y="555" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_cancelled_di" bpmnElement="end_cancelled" bioc:stroke="#831311" bioc:fill="#ffcdd2" color:background-color="#ffcdd2" color:border-color="#831311">
+        <dc:Bounds x="1590" y="562" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1566" y="598" width="85" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="notify_client_error_di" bpmnElement="notify_client_error" bioc:stroke="#0d4372" bioc:fill="#bbdefb" color:background-color="#bbdefb" color:border-color="#0d4372">
+        <dc:Bounds x="790" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_error_di" bpmnElement="end_error" bioc:stroke="#831311" bioc:fill="#ffcdd2" color:background-color="#ffcdd2" color:border-color="#831311">
+        <dc:Bounds x="960" y="82" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="940" y="118" width="77" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="cancel_payment_err_di" bpmnElement="cancel_payment_err" bioc:stroke="#831311" bioc:fill="#ffcdd2" color:background-color="#ffcdd2" color:border-color="#831311">
+        <dc:Bounds x="575" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="cancel_payment_di" bpmnElement="cancel_payment" bioc:stroke="#831311" bioc:fill="#ffcdd2" color:background-color="#ffcdd2" color:border-color="#831311">
+        <dc:Bounds x="1095" y="750" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_success_di" bpmnElement="end_success" bioc:stroke="#205022" bioc:fill="#c8e6c9" color:background-color="#c8e6c9" color:border-color="#205022">
+        <dc:Bounds x="1682" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1673" y="278" width="54" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="notify_client_success_di" bpmnElement="notify_client_success" bioc:stroke="#0d4372" bioc:fill="#bbdefb" color:background-color="#bbdefb" color:border-color="#0d4372">
+        <dc:Bounds x="1455" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="refund_funds_di" bpmnElement="refund_funds">
+        <dc:Bounds x="865" y="560" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="timer_cutoff_di" bpmnElement="timer_cutoff">
+        <dc:Bounds x="992" y="442" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="flow_start_create_di" bpmnElement="flow_start_create">
+        <di:waypoint x="196" y="260" />
+        <di:waypoint x="260" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_create_debit_di" bpmnElement="flow_create_debit">
+        <di:waypoint x="360" y="260" />
+        <di:waypoint x="430" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_debit_gw_di" bpmnElement="flow_debit_gw">
+        <di:waypoint x="530" y="260" />
+        <di:waypoint x="600" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_debit_ok_di" bpmnElement="flow_debit_ok">
+        <di:waypoint x="650" y="260" />
+        <di:waypoint x="720" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_debit_fail_di" bpmnElement="flow_debit_fail">
+        <di:waypoint x="625" y="235" />
+        <di:waypoint x="625" y="140" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="628" y="179" width="25" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_cancel_err_notify_di" bpmnElement="flow_cancel_err_notify">
+        <di:waypoint x="675" y="100" />
+        <di:waypoint x="790" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_notify_err_end_di" bpmnElement="flow_notify_err_end">
+        <di:waypoint x="890" y="100" />
+        <di:waypoint x="960" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_fraud_gw_di" bpmnElement="flow_fraud_gw">
+        <di:waypoint x="820" y="260" />
+        <di:waypoint x="890" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_fraud_approved_di" bpmnElement="flow_fraud_approved">
+        <di:waypoint x="940" y="260" />
+        <di:waypoint x="1170" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_fraud_rejected_di" bpmnElement="flow_fraud_rejected">
+        <di:waypoint x="915" y="285" />
+        <di:waypoint x="915" y="560" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="907" y="530" width="40" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_fraud_manual_di" bpmnElement="flow_fraud_manual">
+        <di:waypoint x="915" y="285" />
+        <di:waypoint x="915" y="420" />
+        <di:waypoint x="960" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_review_gw_di" bpmnElement="flow_review_gw">
+        <di:waypoint x="1060" y="420" />
+        <di:waypoint x="1120" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_timer_transfer_di" bpmnElement="flow_timer_transfer">
+        <di:waypoint x="1010" y="478" />
+        <di:waypoint x="1010" y="498" />
+        <di:waypoint x="1220" y="498" />
+        <di:waypoint x="1220" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_review_approved_di" bpmnElement="flow_review_approved">
+        <di:waypoint x="1145" y="395" />
+        <di:waypoint x="1145" y="300" />
+        <di:waypoint x="1170" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_review_rejected_di" bpmnElement="flow_review_rejected">
+        <di:waypoint x="1145" y="445" />
+        <di:waypoint x="1145" y="600" />
+        <di:waypoint x="965" y="600" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1107" y="603" width="40" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_transfer_notify_di" bpmnElement="flow_transfer_notify">
+        <di:waypoint x="1270" y="260" />
+        <di:waypoint x="1455" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_notify_end_ok_di" bpmnElement="flow_notify_end_ok">
+        <di:waypoint x="1555" y="260" />
+        <di:waypoint x="1682" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_refund_cancel_di" bpmnElement="flow_refund_cancel">
+        <di:waypoint x="965" y="600" />
+        <di:waypoint x="1020" y="600" />
+        <di:waypoint x="1020" y="790" />
+        <di:waypoint x="1095" y="790" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_cancel_fork_di" bpmnElement="flow_cancel_fork">
+        <di:waypoint x="1195" y="790" />
+        <di:waypoint x="1235" y="790" />
+        <di:waypoint x="1235" y="605" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_fork_notify_client_di" bpmnElement="flow_fork_notify_client">
+        <di:waypoint x="1235" y="555" />
+        <di:waypoint x="1235" y="530" />
+        <di:waypoint x="1320" y="530" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_fork_notify_sec_di" bpmnElement="flow_fork_notify_sec">
+        <di:waypoint x="1235" y="605" />
+        <di:waypoint x="1235" y="680" />
+        <di:waypoint x="1320" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_notify_client_join_di" bpmnElement="flow_notify_client_join">
+        <di:waypoint x="1420" y="530" />
+        <di:waypoint x="1505" y="530" />
+        <di:waypoint x="1505" y="555" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_notify_sec_join_di" bpmnElement="flow_notify_sec_join">
+        <di:waypoint x="1420" y="680" />
+        <di:waypoint x="1505" y="680" />
+        <di:waypoint x="1505" y="605" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_join_end_cancelled_di" bpmnElement="flow_join_end_cancelled">
+        <di:waypoint x="1530" y="580" />
+        <di:waypoint x="1590" y="580" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

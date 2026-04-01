@@ -1,0 +1,105 @@
+@startuml bpmn_payment
+
+skinparam backgroundColor #FFFFFF
+skinparam ActivityBackgroundColor #E3F2FD
+skinparam ActivityBorderColor #1565C0
+skinparam ActivityDiamondBackgroundColor #FFF9C4
+skinparam ActivityDiamondBorderColor #F9A825
+skinparam ActivityFontSize 12
+skinparam NoteFontSize 10
+skinparam ArrowColor #37474F
+skinparam DefaultFontName Arial
+skinparam shadowing false
+
+title BPMN-диаграмма обработки платежа OrchestrPay\n(Saga-оркестрация)
+
+|#E8EAF6|Payment Orchestrator|
+
+start
+
+:""CREATE_PAYMENT""
+Создание записи о платеже;
+
+:""DEBIT_FUNDS""
+Списание средств со счёта клиента;
+
+if (Результат\nсписания?) then (ошибка)
+
+  #FFCDD2:""CANCEL_PAYMENT""  ⟲
+  Компенсация: отмена платежа;
+
+  :""NOTIFY_CLIENT""
+  Уведомление клиента об ошибке;
+
+  end
+
+else (успех)
+endif
+
+#FFF9C4:""FRAUD_CHECK  ◆ PIVOT""
+Антифрод-проверка транзакции
+----
+Pivot-точка: до — компенсируемые,
+после — повторяемые транзакции;
+
+if (Результат\nпроверки?) then (запрет)
+
+  #FFCDD2:""REFUND_FUNDS""  ⟲
+  Компенсация: возврат средств;
+
+  #FFCDD2:""CANCEL_PAYMENT""  ⟲
+  Компенсация: отмена платежа;
+
+  fork
+    :""NOTIFY_CLIENT""
+    Уведомление клиента об отказе;
+  fork again
+    :""NOTIFY_SECURITY""
+    Уведомление сл. безопасности;
+  end fork
+
+  end
+
+elseif (ручная\nпроверка) then
+
+  #E1F5FE:⏱ Ожидание решения оператора
+  Таймер: до 20 минут
+  ----
+  Cut-off-time: при истечении
+  транзакция разрешена по умолчанию;
+
+  if (Результат ручной\nпроверки?) then (отклонено)
+
+    #FFCDD2:""REFUND_FUNDS""  ⟲
+    Компенсация: возврат средств;
+
+    #FFCDD2:""CANCEL_PAYMENT""  ⟲
+    Компенсация: отмена платежа;
+
+    fork
+      :""NOTIFY_CLIENT""
+      Уведомление клиента об отказе;
+    fork again
+      :""NOTIFY_SECURITY""
+      Уведомление сл. безопасности;
+    end fork
+
+    end
+
+  else (одобрено /\ncut-off-time)
+  endif
+
+else (разрешение)
+endif
+
+:""TRANSFER_FUNDS""
+Перевод средств контрагенту;
+
+:""NOTIFY_CLIENT""
+Уведомление клиента об успехе;
+
+#C8E6C9:Платёж завершён успешно;
+
+stop
+
+@enduml
