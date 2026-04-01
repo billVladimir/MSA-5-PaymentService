@@ -1,0 +1,26 @@
+services:
+  camunda:
+    image: camunda/camunda-bpm-platform:latest
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://localhost:8080/engine-rest/engine || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+  orchestrator:
+    build: ./orchestrator
+    ports:
+      - "3000:3000"
+    environment:
+      - CAMUNDA_URL=http://camunda:8080/engine-rest
+      - CUT_OFF_DURATION=PT2M
+    depends_on:
+      camunda:
+        condition: service_healthy

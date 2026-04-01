@@ -1,0 +1,13 @@
+{
+  "name": "payment-orchestrator",
+  "version": "1.0.0",
+  "description": "Payment Orchestrator - Camunda BPMN Saga prototype (OrchestrPay)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "camunda-external-task-client-js": "^3.0.0",
+    "express": "^4.21.0"
+  }
+}
